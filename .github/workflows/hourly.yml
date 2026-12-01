@@ -1,44 +1,95 @@
-name: Sirius TV hourly update
+name: 🎬 Sirius TV Fetcher
 
 on:
-  schedule:
-    - cron: "0 * * * *"   # كل ساعة عند الدقيقة 00 بتوقيت UTC
+  # تشغيل يدوي من واجهة GitHub
   workflow_dispatch:
+    inputs:
+      device_uid:
+        description: 'Device UID'
+        required: true
+        default: '5d313cbb31b3e460'
+      app_id:
+        description: 'App ID'
+        required: true
+        default: '7'
+      group_id:
+        description: 'Group ID'
+        required: true
+        default: '29'
+      subgroup_id:
+        description: 'Subgroup ID'
+        required: true
+        default: '69'
 
-permissions:
-  contents: read
+  # تشغيل تلقائي كل 6 ساعات (اختياري)
+  schedule:
+    - cron: '0 */6 * * *'
+
+  # أو عند كل push (يمكن حذفه)
+  # push:
+  #   branches: [ main ]
 
 jobs:
-  update:
+  fetch:
+    name: 🎬 Fetch Channels & Streams
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+
     steps:
-      - name: Checkout repository
+      # ── 1. جلب الكود ─────────────────────────
+      - name: 📥 Checkout repo
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      # ── 2. تثبيت Python ──────────────────────
+      - name: 🐍 Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-          cache: "pip"
+          python-version: '3.11'
+          cache: 'pip'
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      # ── 3. تثبيت المكتبات ────────────────────
+      - name: 📦 Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-      - name: Run Sirius TV extractor
+      # ── 4. تشغيل السكريبت ────────────────────
+      - name: 🚀 Run Sirius TV Fetcher
         env:
-          DEVICE_UID: ${{ secrets.DEVICE_UID }}
-          APP_ID: ${{ vars.APP_ID || '7' }}
-          GROUP_ID: ${{ vars.GROUP_ID || '29' }}
-          SUBGROUP_ID: ${{ vars.SUBGROUP_ID || '69' }}
-          SIRIUS_BASE_URL: ${{ vars.SIRIUS_BASE_URL || 'https://auth.stackgrid.cloud' }}
-        run: python main.py
+          DEVICE_UID:  ${{ github.event.inputs.device_uid || '5d313cbb31b3e460' }}
+          APP_ID:      ${{ github.event.inputs.app_id || '7' }}
+          GROUP_ID:    ${{ github.event.inputs.group_id || '29' }}
+          SUBGROUP_ID: ${{ github.event.inputs.subgroup_id || '69' }}
+        run: |
+          python sirius_tv.py \
+            "$DEVICE_UID" "$APP_ID" "$GROUP_ID" "$SUBGROUP_ID"
 
-      - name: Upload generated files
+      # ── 5. رفع النتائج كـ Artifact ───────────
+      - name: 📤 Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sirius-tv-output
-          path: output/
-          if-no-files-found: warn
+          name: sirius-output-${{ github.run_number }}
+          path: |
+            ~/sirius_output/channels.json
+            ~/sirius_output/streams.txt
+            ~/sirius_output/sirius.m3u
           retention-days: 7
+
+      # ── 6. عرض ملخص في الصفحة ─────────────────
+      - name: 📊 Summary
+        if: always()
+        run: |
+          echo "## 🎬 Sirius TV — النتائج" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if [ -f ~/sirius_output/streams.txt ]; then
+            TOTAL=$(grep -c -v '|ERROR|' ~/sirius_output/streams.txt || echo 0)
+            echo "✅ **$TOTAL قناة جاهزة**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "### 📁 الملفات المُنتجة" >> $GITHUB_STEP_SUMMARY
+            echo "- \`channels.json\`" >> $GITHUB_STEP_SUMMARY
+            echo "- \`streams.txt\`" >> $GITHUB_STEP_SUMMARY
+            echo "- \`sirius.m3u\`" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ لم يتم إنتاج ملفات" >> $GITHUB_STEP_SUMMARY
+          fi
