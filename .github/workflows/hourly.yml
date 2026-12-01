@@ -1,0 +1,44 @@
+name: Sirius TV hourly update
+
+on:
+  schedule:
+    - cron: "0 * * * *"   # كل ساعة عند الدقيقة 00 بتوقيت UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Sirius TV extractor
+        env:
+          DEVICE_UID: ${{ secrets.DEVICE_UID }}
+          APP_ID: ${{ vars.APP_ID || '7' }}
+          GROUP_ID: ${{ vars.GROUP_ID || '29' }}
+          SUBGROUP_ID: ${{ vars.SUBGROUP_ID || '69' }}
+          SIRIUS_BASE_URL: ${{ vars.SIRIUS_BASE_URL || 'https://auth.stackgrid.cloud' }}
+        run: python main.py
+
+      - name: Upload generated files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sirius-tv-output
+          path: output/
+          if-no-files-found: warn
+          retention-days: 7
